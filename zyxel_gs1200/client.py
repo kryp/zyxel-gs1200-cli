@@ -1,10 +1,21 @@
-"""Low-level HTTP client for the Zyxel GS1200-8 (v1 firmware) web interface.
+"""Low-level HTTP client for the Zyxel GS1200-8 web interface.
 
-The v1 firmware (unlike the v2 ``cgi/get.cgi``/``set.cgi`` + RSA protocol used by
-``ctu-vras/zyxel_gs1200_snmp_agent``) authenticates with a weak client-side
-password obfuscation and serves state as static ``*_data.js`` files. Config is
-changed by POSTing form data to ``*.cgi`` endpoints. See the package README for
-the full endpoint map.
+The switch (unlike the separate ``(X)GS-1200`` v2 product's ``cgi/get.cgi`` +
+RSA protocol used by ``ctu-vras/zyxel_gs1200_snmp_agent``) authenticates with a
+weak client-side password obfuscation and serves state as static ``*_data.js``
+files. Config is changed by POSTing form data to ``*.cgi`` endpoints. See the
+package README for the full endpoint map.
+
+Two login generations are supported, selected by ``firmware``:
+
+- ``secure`` -- Patch 3 (``V2.00(ABME.3)C0``) and later. Its "web access
+  security" update issues a session ``token`` cookie on a successful login; the
+  logged-out landing page sets only an already-expired placeholder token. Login
+  success is therefore detected by a live ``token`` cookie in the session jar.
+- ``legacy`` -- pre-Patch-3 firmware, which had no token cookie; success/failure
+  is read from the response body text.
+
+The obfuscation (``encrypt_password``) is identical across both generations.
 """
 
 from __future__ import annotations
@@ -42,9 +53,17 @@ def encrypt_password(password: str, rng: random.Random | None = None) -> str:
 class GS1200Client:
     """A logged-in session against the switch. Use as a context manager."""
 
-    def __init__(self, ipaddress: str, password: str, *, timeout: float = 10.0):
+    def __init__(
+        self,
+        ipaddress: str,
+        password: str,
+        *,
+        firmware: str = "secure",
+        timeout: float = 10.0,
+    ):
         self.base = f"http://{ipaddress}"
         self.password = password
+        self.firmware = firmware
         self.timeout = timeout
         self.session = requests.Session()
         self.logged_in = False
@@ -58,6 +77,22 @@ class GS1200Client:
         )
         resp.raise_for_status()
         body = resp.text
+
+        if self.firmware == "secure":
+            # Patch 3+ issues a live ``token`` cookie only on success; requests
+            # drops the logged-out placeholder (expired). The literal string
+            # "Incorrect password" lives in every login page's sign_in() JS, so
+            # it cannot be used to detect failure here.
+            if "token" in self.session.cookies:
+                self.logged_in = True
+                return
+            if "logged in already" in body or "If a user is logged in already" in body:
+                raise Gs1200Error(
+                    "Login failed: another session is active (close the web UI and retry)."
+                )
+            raise Gs1200Error("Login failed: incorrect password.")
+
+        # legacy (pre-Patch-3): success/failure from the response body text.
         if "Incorrect password" in body:
             raise Gs1200Error("Login failed: incorrect password.")
         if "logged in already" in body or "If a user is logged in already" in body:

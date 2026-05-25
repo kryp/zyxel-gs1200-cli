@@ -4,6 +4,7 @@ Reads ``~/.config/switch/zyxel.gs1200.yaml``:
 
     ipaddress: 192.168.180.120
     password: desaster
+    firmware: secure        # optional: 'secure' (Patch 3+) or 'legacy'
 
 Override the path with ``--config`` or ``$ZYXEL_GS1200_CONFIG``.
 """
@@ -18,11 +19,17 @@ import yaml
 
 DEFAULT_CONFIG = "~/.config/switch/zyxel.gs1200.yaml"
 
+# Login-protocol generations. ``secure`` is the Patch 3 (``V2.00(ABME.3)C0``)
+# token-cookie login; ``legacy`` is the pre-Patch-3 string-match login.
+FIRMWARES = ("legacy", "secure")
+DEFAULT_FIRMWARE = "secure"
+
 
 @dataclass
 class SwitchConfig:
     ipaddress: str
     password: str
+    firmware: str = DEFAULT_FIRMWARE
 
 
 def load_config(path: str | None = None) -> SwitchConfig:
@@ -39,4 +46,10 @@ def load_config(path: str | None = None) -> SwitchConfig:
         raise ValueError(
             f"{cfg_path} must define both 'ipaddress' and 'password'."
         )
-    return SwitchConfig(ipaddress=str(ip), password=str(pw))
+    firmware = str(data.get("firmware", DEFAULT_FIRMWARE)).lower()
+    if firmware not in FIRMWARES:
+        raise ValueError(
+            f"{cfg_path}: 'firmware' must be one of {', '.join(FIRMWARES)} "
+            f"(got {firmware!r})."
+        )
+    return SwitchConfig(ipaddress=str(ip), password=str(pw), firmware=firmware)

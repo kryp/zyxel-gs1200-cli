@@ -76,11 +76,20 @@ The GS1200-8 has no CLI/SNMP upgrade path — updates go through the web UI.
 
 ## Impact on this CLI
 
-The management protocol is unchanged across these patches: login via
-`login.cgi`, state from `*_data.js`, writes to `*.cgi` (see `README.md`). The
-CLI will keep working after a Patch 3 update. The Patch 3 duplex-in-speed change
-is already handled — `status` / `monitor` print whatever `speed[]` string the
-firmware reports.
+The state/write protocol is unchanged across these patches: state from
+`*_data.js`, writes to `*.cgi` (see `README.md`). The Patch 3 duplex-in-speed
+change is already handled — `status` / `monitor` print whatever `speed[]` string
+the firmware reports.
+
+**The login did change at Patch 3.** Its "web access security" update issues a
+session **`token` cookie** on a successful `login.cgi` (and adds CSP/HSTS
+headers); the logged-out landing page only sets an already-expired placeholder
+token. The CLI handles this via `firmware: secure` (the default), which detects
+login success from that cookie instead of the old response-body string match —
+the string `"Incorrect password"` now appears in every login page's JavaScript,
+which broke the old check. Use `firmware: legacy` (or `--firmware legacy`) for a
+switch still on Patch 2 or earlier. The password obfuscation itself is
+unchanged.
 
 ## Sources
 

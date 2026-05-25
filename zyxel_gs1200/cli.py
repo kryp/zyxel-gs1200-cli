@@ -20,7 +20,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from .client import GS1200Client, Gs1200Error
-from .config import SwitchConfig, load_config
+from .config import FIRMWARES, SwitchConfig, load_config
 from .jsparse import (
     bitmap_to_ports,
     hex_mask,
@@ -69,8 +69,20 @@ def main(
         help="Path to the YAML credentials file "
         "(default ~/.config/switch/zyxel.gs1200.yaml or $ZYXEL_GS1200_CONFIG).",
     ),
+    firmware: Optional[str] = typer.Option(
+        None,
+        "--firmware",
+        "-f",
+        help="Login protocol: 'secure' (Patch 3+ token-cookie login) or "
+        "'legacy' (pre-Patch-3). Overrides the config file's 'firmware' key.",
+    ),
 ) -> None:
-    ctx.obj = {"config_path": config}
+    if firmware is not None and firmware.lower() not in FIRMWARES:
+        raise typer.BadParameter(f"--firmware must be one of {', '.join(FIRMWARES)}")
+    ctx.obj = {
+        "config_path": config,
+        "firmware": firmware.lower() if firmware else None,
+    }
 
 
 def _cfg(ctx: typer.Context) -> SwitchConfig:
@@ -81,9 +93,14 @@ def _cfg(ctx: typer.Context) -> SwitchConfig:
         raise typer.Exit(code=2)
 
 
+def _firmware(ctx: typer.Context, cfg: SwitchConfig) -> str:
+    """Resolve the login protocol: CLI flag > config key > default."""
+    return ctx.obj.get("firmware") or cfg.firmware
+
+
 def _client(ctx: typer.Context) -> GS1200Client:
     cfg = _cfg(ctx)
-    return GS1200Client(cfg.ipaddress, cfg.password)
+    return GS1200Client(cfg.ipaddress, cfg.password, firmware=_firmware(ctx, cfg))
 
 
 def _read(ctx: typer.Context, *files: str) -> dict[str, Any]:
@@ -294,7 +311,9 @@ def monitor(
 
     old_term = signal.signal(signal.SIGTERM, _on_term)
     try:
-        with GS1200Client(cfg.ipaddress, cfg.password) as c:
+        with GS1200Client(
+            cfg.ipaddress, cfg.password, firmware=_firmware(ctx, cfg)
+        ) as c:
             sys_data = parse_js(c.get_js("system_data.js"))
             n = to_int(sys_data.get("Max_port", 8))
             rx_hist = [deque(maxlen=maxlen) for _ in range(n)]

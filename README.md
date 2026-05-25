@@ -6,9 +6,21 @@ for managing a **Zyxel GS1200-8** web-managed gigabit switch from the command li
 
 The GS1200-8 has **no native SNMP**. This tool drives the switch's web interface
 directly, so it works on stock firmware with no extra agent. It targets the
-**v1 firmware** protocol (login obfuscation + static `*_data.js` state files +
-`*.cgi` write endpoints), which is what the plain GS1200-8 runs. The newer
-`(X)GS-1200` v2 firmware (RSA login, `cgi/get.cgi`/`set.cgi`) is **not** supported.
+GS1200-8 web protocol (login obfuscation + static `*_data.js` state files +
+`*.cgi` write endpoints). The separate `(X)GS-1200` **v2** product (RSA login,
+`cgi/get.cgi`/`set.cgi`) is **not** supported.
+
+Two GS1200-8 login generations are handled, selected with `firmware:` /
+`--firmware`:
+
+- **`secure`** *(default)* — Patch 3 (`V2.00(ABME.3)C0`) and later. Its "web
+  access security" update issues a session **`token` cookie** on login; success
+  is detected from that cookie.
+- **`legacy`** — pre-Patch-3 firmware, which had no token cookie and reports
+  login success/failure in the response body.
+
+The password obfuscation is identical across both, so only the login
+success-check differs.
 
 ## Requirements
 
@@ -22,9 +34,11 @@ Reads `~/.config/switch/zyxel.gs1200.yaml`:
 ```yaml
 ipaddress: 192.168.180.120
 password: yourpassword
+firmware: secure        # optional: 'secure' (Patch 3+, default) or 'legacy'
 ```
 
-Override with `--config /path/to/file.yaml` or `$ZYXEL_GS1200_CONFIG`.
+Override with `--config /path/to/file.yaml` or `$ZYXEL_GS1200_CONFIG`. Override
+the login generation per-invocation with `--firmware secure|legacy` (`-f`).
 
 > The switch allows only **one** management session at a time. Close the web UI
 > before running write commands, or they may fail with "another session is active".
@@ -101,9 +115,9 @@ port counters. Keeps one session open for the whole run and logs out on exit
 
 ## How it works (protocol notes)
 
-| Concern | v1 firmware mechanism |
+| Concern | GS1200-8 mechanism |
 |---|---|
-| Login | `POST /login.cgi` with the firmware's char-shift obfuscated `password`; `GET /logout.html` to release the session |
+| Login | `POST /login.cgi` with the firmware's char-shift obfuscated `password`; `GET /logout.html` to release the session. Patch 3+ (`secure`) returns a session `token` cookie on success; older (`legacy`) signals success in the body |
 | Read | static JS files: `system_data.js`, `link_data.js`, `VLAN_1Q_List_data.js`, `qos_data.js`, `mirror_data.js`, `igmp_data.js`, `port_state_data.js` |
 | VLAN | `vlan_new.cgi` (`vid`, `lplist`, `tpbmp`), `vlan_del.cgi`, `pvid_set.cgi` |
 | QoS | `qos_type_set.cgi`, `qospb_weight_set.cgi`, `qos1p_weight_set.cgi` |
